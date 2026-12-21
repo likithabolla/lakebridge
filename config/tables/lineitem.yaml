@@ -1,0 +1,22 @@
+table: lineitem
+description: Individual lines of each order (the largest table)
+source:
+  schema: tpch
+  table: lineitem
+  primary_key: [l_orderkey, l_linenumber]
+load:
+  mode: full
+schedule: "30 2 * * *"
+silver:
+  dedupe_by: [l_orderkey, l_linenumber]
+  rules:
+    - name: quantity_positive
+      expression: "l_quantity > 0"
+    - name: discount_in_range
+      expression: "l_discount BETWEEN 0 AND 0.10"
+    - name: tax_in_range
+      expression: "l_tax BETWEEN 0 AND 0.08"
+    - name: shipped_before_received
+      expression: "l_shipdate <= l_receiptdate"
+reconcile:
+  checksum_columns: [l_quantity, l_extendedprice, l_discount, l_tax]

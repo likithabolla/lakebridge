@@ -1,0 +1,8 @@
+pyspark==4.1.0
+delta-spark==4.1.0
+duckdb>=1.4
+psycopg[binary]>=3.2
+PyYAML>=6.0
+pydantic>=2.7
+pandas>=2.2
+pytest>=8.0

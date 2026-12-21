@@ -1,0 +1,18 @@
+table: region
+description: Sales regions (reference data)
+source:
+  schema: tpch
+  table: region
+  primary_key: [r_regionkey]
+load:
+  mode: full
+schedule: "0 1 * * *"
+silver:
+  dedupe_by: [r_regionkey]
+  rules:
+    - name: key_not_negative
+      expression: "r_regionkey >= 0"
+    - name: name_not_blank
+      expression: "trim(r_name) <> ''"
+reconcile:
+  checksum_columns: [r_regionkey]

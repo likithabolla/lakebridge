@@ -1,0 +1,18 @@
+table: customer
+description: Customers who place orders
+source:
+  schema: tpch
+  table: customer
+  primary_key: [c_custkey]
+load:
+  mode: full
+schedule: "15 1 * * *"
+silver:
+  dedupe_by: [c_custkey]
+  rules:
+    - name: key_positive
+      expression: "c_custkey > 0"
+    - name: segment_known
+      expression: "c_mktsegment IN ('AUTOMOBILE', 'BUILDING', 'FURNITURE', 'HOUSEHOLD', 'MACHINERY')"
+reconcile:
+  checksum_columns: [c_acctbal]

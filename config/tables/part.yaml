@@ -1,0 +1,20 @@
+table: part
+description: Parts that suppliers sell
+source:
+  schema: tpch
+  table: part
+  primary_key: [p_partkey]
+load:
+  mode: full
+schedule: "15 1 * * *"
+silver:
+  dedupe_by: [p_partkey]
+  rules:
+    - name: key_positive
+      expression: "p_partkey > 0"
+    - name: size_in_range
+      expression: "p_size BETWEEN 1 AND 50"
+    - name: price_positive
+      expression: "p_retailprice > 0"
+reconcile:
+  checksum_columns: [p_retailprice, p_size]

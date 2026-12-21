@@ -1,0 +1,42 @@
+name: lakebridge
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: lb-postgres
+    environment:
+      POSTGRES_USER: lakebridge
+      POSTGRES_PASSWORD: lakebridge
+      POSTGRES_DB: warehouse
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lakebridge -d warehouse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  etl:
+    build:
+      context: .
+      dockerfile: docker/etl.Dockerfile
+    image: lakebridge-etl:latest
+    container_name: lb-etl
+    profiles: ["tools"]
+    working_dir: /app
+    environment:
+      SOURCE_DB_PASSWORD: lakebridge
+      PYTHONPATH: /app/src
+    volumes:
+      - ./:/app
+      - lake:/lake
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  lake:

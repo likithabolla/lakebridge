@@ -1,0 +1,18 @@
+table: partsupp
+description: Which supplier sells which part, with stock and cost
+source:
+  schema: tpch
+  table: partsupp
+  primary_key: [ps_partkey, ps_suppkey]
+load:
+  mode: full
+schedule: "30 1 * * *"
+silver:
+  dedupe_by: [ps_partkey, ps_suppkey]
+  rules:
+    - name: stock_not_negative
+      expression: "ps_availqty >= 0"
+    - name: cost_positive
+      expression: "ps_supplycost > 0"
+reconcile:
+  checksum_columns: [ps_availqty, ps_supplycost]

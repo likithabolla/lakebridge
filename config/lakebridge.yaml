@@ -1,0 +1,21 @@
+project: lakebridge
+
+# Source warehouse. Inside Docker the host is the compose service name.
+source:
+  host: postgres
+  port: 5432
+  database: warehouse
+  user: lakebridge
+  password_env: SOURCE_DB_PASSWORD   # the password is read from this environment variable
+
+# Lakehouse layout. root is a Docker volume for now; it can become s3a://... later.
+lake:
+  root: /lake
+  bronze: bronze
+  silver: silver
+  gold: gold
+  quarantine: quarantine
+
+spark:
+  driver_memory: 2g
+  shuffle_partitions: 8

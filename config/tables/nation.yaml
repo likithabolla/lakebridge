@@ -1,0 +1,20 @@
+table: nation
+description: Nations, each belonging to a region (reference data)
+source:
+  schema: tpch
+  table: nation
+  primary_key: [n_nationkey]
+load:
+  mode: full
+schedule: "0 1 * * *"
+silver:
+  dedupe_by: [n_nationkey]
+  rules:
+    - name: key_not_negative
+      expression: "n_nationkey >= 0"
+    - name: region_in_range
+      expression: "n_regionkey BETWEEN 0 AND 4"
+    - name: name_not_blank
+      expression: "trim(n_name) <> ''"
+reconcile:
+  checksum_columns: [n_nationkey, n_regionkey]

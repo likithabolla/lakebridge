@@ -1,0 +1,18 @@
+table: orders
+description: Customer orders
+source:
+  schema: tpch
+  table: orders
+  primary_key: [o_orderkey]
+load:
+  mode: full
+schedule: "0 2 * * *"
+silver:
+  dedupe_by: [o_orderkey]
+  rules:
+    - name: price_not_negative
+      expression: "o_totalprice >= 0"
+    - name: status_known
+      expression: "o_orderstatus IN ('F', 'O', 'P')"
+reconcile:
+  checksum_columns: [o_totalprice]
