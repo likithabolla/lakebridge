@@ -157,6 +157,9 @@ class LakeConfig(Strict):
 class SparkConfig(Strict):
     driver_memory: str = "2g"
     shuffle_partitions: int = Field(8, ge=1)
+    jdbc_partitions: int = Field(4, ge=1)             # parallel reads of one big table
+    jdbc_partition_min_rows: int = Field(100_000, ge=1)  # smaller tables are read in one go
+    jdbc_fetch_size: int = Field(10_000, ge=1)
 
 
 class AppConfig(Strict):

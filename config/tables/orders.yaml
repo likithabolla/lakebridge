@@ -5,7 +5,8 @@ source:
   table: orders
   primary_key: [o_orderkey]
 load:
-  mode: full
+  mode: incremental
+  watermark_column: o_orderkey
 schedule: "0 2 * * *"
 silver:
   dedupe_by: [o_orderkey]

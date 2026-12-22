@@ -19,3 +19,6 @@ lake:
 spark:
   driver_memory: 2g
   shuffle_partitions: 8
+  jdbc_partitions: 4              # tables with at least jdbc_partition_min_rows rows are read in parallel
+  jdbc_partition_min_rows: 100000
+  jdbc_fetch_size: 10000
