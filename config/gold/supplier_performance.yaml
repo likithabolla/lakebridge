@@ -1,0 +1,14 @@
+name: supplier_performance
+description: Revenue and rank of each supplier
+depends_on: [lineitem, supplier, nation]
+sql: |
+  SELECT s.s_suppkey AS supplier_key,
+         s.s_name AS supplier,
+         n.n_name AS nation,
+         COUNT(*) AS line_count,
+         ROUND(SUM(l.l_extendedprice * (1 - l.l_discount)), 2) AS revenue,
+         RANK() OVER (ORDER BY ROUND(SUM(l.l_extendedprice * (1 - l.l_discount)), 2) DESC) AS revenue_rank
+  FROM lineitem l
+  JOIN supplier s ON s.s_suppkey = l.l_suppkey
+  JOIN nation n ON n.n_nationkey = s.s_nationkey
+  GROUP BY s.s_suppkey, s.s_name, n.n_name

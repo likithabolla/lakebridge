@@ -1,0 +1,10 @@
+name: monthly_orders
+description: Orders and order value per month
+depends_on: [orders]
+sql: |
+  SELECT EXTRACT(YEAR FROM o_orderdate) AS order_year,
+         EXTRACT(MONTH FROM o_orderdate) AS order_month,
+         COUNT(*) AS order_count,
+         ROUND(SUM(o_totalprice), 2) AS total_order_value
+  FROM orders
+  GROUP BY EXTRACT(YEAR FROM o_orderdate), EXTRACT(MONTH FROM o_orderdate)

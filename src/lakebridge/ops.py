@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS ops.ingestion_runs (
     duration_seconds  NUMERIC(10, 2),
     error             TEXT
 );
+ALTER TABLE ops.ingestion_runs ADD COLUMN IF NOT EXISTS rows_quarantined BIGINT;
+ALTER TABLE ops.ingestion_runs ADD COLUMN IF NOT EXISTS rows_deduplicated BIGINT;
 CREATE INDEX IF NOT EXISTS ingestion_runs_lookup
     ON ops.ingestion_runs (table_name, layer, status, id);
 """
@@ -37,13 +39,14 @@ def start_run(conn, batch_id: str, table: str, layer: str, load_mode: str) -> in
 
 
 def finish_run(conn, run_id: int, status: str, rows_read=None, rows_written=None,
-               watermark=None, error=None) -> None:
+               watermark=None, error=None, rows_quarantined=None, rows_deduplicated=None) -> None:
     conn.execute(
         "UPDATE ops.ingestion_runs SET status = %s, finished_at = now(), rows_read = %s, "
         "rows_written = %s, watermark_value = %s, error = %s, "
+        "rows_quarantined = %s, rows_deduplicated = %s, "
         "duration_seconds = round(extract(epoch FROM (now() - started_at))::numeric, 2) "
         "WHERE id = %s",
-        (status, rows_read, rows_written, watermark, error, run_id),
+        (status, rows_read, rows_written, watermark, error, rows_quarantined, rows_deduplicated, run_id),
     )
 
 
@@ -61,6 +64,7 @@ def last_watermark(conn, table: str, layer: str = "bronze"):
 def recent_runs(conn, limit: int = 20):
     return conn.execute(
         "SELECT id, batch_id, table_name, layer, load_mode, status, rows_read, rows_written, "
-        "duration_seconds, started_at, error FROM ops.ingestion_runs ORDER BY id DESC LIMIT %s",
+        "duration_seconds, started_at, error, rows_quarantined, rows_deduplicated "
+        "FROM ops.ingestion_runs ORDER BY id DESC LIMIT %s",
         (limit,),
     ).fetchall()

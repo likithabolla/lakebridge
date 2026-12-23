@@ -1,0 +1,12 @@
+name: customer_segment_summary
+description: Customers, orders and order value per market segment
+depends_on: [customer, orders]
+sql: |
+  SELECT c.c_mktsegment AS segment,
+         COUNT(DISTINCT c.c_custkey) AS customers,
+         COUNT(o.o_orderkey) AS order_count,
+         ROUND(COALESCE(SUM(o.o_totalprice), 0), 2) AS total_order_value,
+         ROUND(COALESCE(AVG(o.o_totalprice), 0), 2) AS avg_order_value
+  FROM customer c
+  LEFT JOIN orders o ON o.o_custkey = c.c_custkey
+  GROUP BY c.c_mktsegment

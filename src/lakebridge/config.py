@@ -63,11 +63,15 @@ class LoadSpec(Strict):
     mode: Literal["full", "incremental"] = "full"
     watermark_column: str | None = None
     partition_by: list[str] = Field(default_factory=list)
+    keep_history: bool = False   # full loads only: append each snapshot instead of replacing the last one
 
     @model_validator(mode="after")
-    def _watermark(self):
+    def _consistent(self):
         if self.mode == "incremental" and not self.watermark_column:
             raise ValueError("load.mode 'incremental' needs load.watermark_column")
+        if self.keep_history and self.mode != "full":
+            raise ValueError("load.keep_history only applies to load.mode 'full' "
+                             "(incremental loads always keep every row)")
         return self
 
 
@@ -125,6 +129,29 @@ class TableSpec(Strict):
             return v
         if len(parts) != 5 or not all(CRON_FIELD.match(p) for p in parts):
             raise ValueError(f"'{v}' is not a valid cron schedule (expected 5 fields, e.g. '0 2 * * *')")
+        return v
+
+
+class GoldSpec(Strict):
+    """A business table built with SQL from silver tables."""
+
+    name: str
+    description: str = ""
+    depends_on: list[str] = Field(min_length=1)   # silver tables the SQL reads, by table name
+    sql: str = Field(min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _identifier(v)
+
+    @field_validator("depends_on")
+    @classmethod
+    def _depends(cls, v: list[str]) -> list[str]:
+        for table in v:
+            _identifier(table)
+        if len(set(v)) != len(v):
+            raise ValueError("depends_on lists the same table twice")
         return v
 
 
@@ -221,6 +248,37 @@ def load_table_specs(directory: str | Path | None = None) -> dict[str, TableSpec
         if spec.table in specs:
             problems.append(f"{path.name}: table '{spec.table}' is defined twice")
         specs[spec.table] = spec
+    if problems:
+        raise ConfigError(problems)
+    return specs
+
+
+def load_gold_specs(directory: str | Path | None = None,
+                    tables: dict[str, TableSpec] | None = None) -> dict[str, GoldSpec]:
+    """Load config/gold/*.yaml. If the table specs are given, every dependency is checked against them."""
+    directory = Path(directory) if directory else CONFIG_DIR / "gold"
+    if not directory.exists():
+        return {}
+    specs: dict[str, GoldSpec] = {}
+    problems: list[str] = []
+    for path in sorted(directory.glob("*.y*ml")):
+        try:
+            spec = GoldSpec.model_validate(_read_yaml(path))
+        except ConfigError as exc:
+            problems += exc.problems
+            continue
+        except ValidationError as exc:
+            problems += _problems(path, exc)
+            continue
+        if spec.name != path.stem:
+            problems.append(f"{path.name}: 'name' is '{spec.name}', so the file must be named {spec.name}.yaml")
+        if spec.name in specs:
+            problems.append(f"{path.name}: gold table '{spec.name}' is defined twice")
+        if tables is not None:
+            for dependency in spec.depends_on:
+                if dependency not in tables:
+                    problems.append(f"{path.name}: depends_on '{dependency}' is not a table in config/tables")
+        specs[spec.name] = spec
     if problems:
         raise ConfigError(problems)
     return specs

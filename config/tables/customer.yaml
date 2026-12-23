@@ -6,6 +6,7 @@ source:
   primary_key: [c_custkey]
 load:
   mode: full
+  keep_history: true   # every run appends a snapshot; silver keeps the latest version
 schedule: "15 1 * * *"
 silver:
   dedupe_by: [c_custkey]

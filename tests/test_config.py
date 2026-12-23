@@ -101,3 +101,14 @@ def test_all_problems_are_reported_together(tmp_path):
 def test_empty_directory(tmp_path):
     with pytest.raises(ConfigError):
         load_table_specs(tmp_path)
+
+
+# ---------- Milestone 3: keep_history ----------
+def test_keep_history_needs_full_mode(tmp_path):
+    text = VALID + "load:\n  mode: incremental\n  watermark_column: o_orderkey\n  keep_history: true\n"
+    assert "keep_history" in problems_for(tmp_path, text)
+
+
+def test_keep_history_is_allowed_on_full_loads(tmp_path):
+    write(tmp_path, "orders.yaml", VALID + "load:\n  mode: full\n  keep_history: true\n")
+    assert load_table_specs(tmp_path)["orders"].load.keep_history is True

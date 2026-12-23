@@ -14,7 +14,6 @@ import uuid
 from datetime import datetime, timezone
 
 from psycopg import sql
-from pyspark.errors import AnalysisException
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
@@ -77,11 +76,11 @@ def _source_columns(conn, schema: str, table: str) -> dict[str, str]:
 
 
 def table_exists(spark: SparkSession, path: str) -> bool:
-    try:
-        spark.read.format(FORMAT).load(path).limit(0).count()
-        return True
-    except AnalysisException:
-        return False
+    """Does a lake table exist at this path? Asks the file system directly (works for local folders and S3),
+    which avoids the noisy errors Spark logs when you try to read a table that is not there."""
+    marker = f"{path.rstrip('/')}/_delta_log" if FORMAT == "delta" else path
+    hadoop_path = spark._jvm.org.apache.hadoop.fs.Path(marker)
+    return hadoop_path.getFileSystem(spark._jsc.hadoopConfiguration()).exists(hadoop_path)
 
 
 def _write(df: DataFrame, path: str, mode: str, partition_by: list[str]) -> None:
@@ -132,7 +131,8 @@ def ingest_table(spark: SparkSession, cfg: AppConfig, spec: TableSpec, batch_id:
         last_watermark = None
     if not use_watermark:
         last_watermark = None
-    write_mode = "append" if last_watermark is not None else "overwrite"
+    keep_history = spec.load.keep_history and not full_refresh
+    write_mode = "append" if (last_watermark is not None or keep_history) else "overwrite"
 
     # Which rows belong to this batch? For incremental loads: newer than the last watermark,
     # and no newer than the maximum seen right now (so the count and the read agree).
