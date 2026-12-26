@@ -27,7 +27,7 @@ def run_pipeline(cfg: AppConfig, specs: dict[str, TableSpec], gold_specs: dict[s
         buildable = [name for name, g in gold_specs.items() if set(g.depends_on) <= ready]
         skipped = [name for name in gold_specs if name not in buildable]
         for name in skipped:
-            print(f"  gold {name}: skipped, a silver table it needs is not ready")
+            print(f"  gold {name}: skipped (not every silver table it needs was built in this run)")
         gold = run_gold(cfg, gold_specs, buildable, batch_id, spark) if buildable else []
     finally:
         if own_session:

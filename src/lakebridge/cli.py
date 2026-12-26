@@ -9,6 +9,8 @@
     python -m lakebridge gold                 build the business tables
     python -m lakebridge pipeline             bronze, silver and gold in one go
     python -m lakebridge quarantine           show what was quarantined, and why
+    python -m lakebridge reconcile            prove the lake matches the source (counts, schema, sums, rows)
+    python -m lakebridge recon-log            show past reconciliation runs, and their problems
     python -m lakebridge show LAYER TABLE     print rows of a lake table (bronze, silver, quarantine or gold)
     python -m lakebridge runs                 show the run log
 """
@@ -251,7 +253,14 @@ def cmd_pipeline(args) -> int:
     _print_gold(outcome["gold"])
     failed = outcome["failed"]
     print(f"\n{'All layers completed.' if not failed else str(len(failed)) + ' job(s) failed.'}")
-    return 1 if failed or outcome["skipped_gold"] else 0
+    # skipped gold tables only count as a problem when every table was requested
+    status = 1 if failed or (outcome["skipped_gold"] and not args.tables) else 0
+    if args.reconcile:
+        reconciled = [r["table"] for r in outcome["silver"] if r["status"] == "success"]
+        print()
+        status = max(status, cmd_reconcile(argparse.Namespace(
+            tables=reconciled or None, layers=["bronze", "silver"], no_row_values=False, recon_id=None)))
+    return status
 
 
 def cmd_quarantine(args) -> int:
@@ -285,6 +294,62 @@ def cmd_quarantine(args) -> int:
                         "_silver_processed_at").show(truncate=False)
     finally:
         spark.stop()
+    return 0
+
+
+def cmd_reconcile(args) -> int:
+    from .reconcile import format_matrix, format_problems, run_reconciliation
+    loaded = _load()
+    if not loaded:
+        return 1
+    cfg, specs, _gold = loaded
+    try:
+        result = run_reconciliation(cfg, specs, args.tables or None, tuple(args.layers),
+                                    not args.no_row_values, args.recon_id)
+    except (ValueError, ConfigError, psycopg.Error) as exc:
+        print(f"Cannot start the reconciliation: {exc}")
+        return 1
+    print(f"\n{format_matrix(result)}")
+    problems = [c for c in result["checks"] if c.status != "pass"]
+    if problems:
+        print("\nDiscrepancies:")
+        print(format_problems(problems))
+    print(f"\n{result['total'] - result['failed']} of {result['total']} checks passed. "
+          f"{'The lake matches the source.' if not problems else 'The lake does NOT match the source.'}")
+    print(f"Results are stored under recon id {result['recon_id']} (python -m lakebridge recon-log)")
+    return 1 if problems else 0
+
+
+def cmd_recon_log(args) -> int:
+    from . import ops
+    from .reconcile import checks_from_rows, format_problems
+    loaded = _load()
+    if not loaded:
+        return 1
+    cfg = loaded[0]
+    try:
+        conn = connect(cfg)
+        ops.ensure_schema(conn)
+        if args.failed is not None:
+            recon_id = args.failed or ops.latest_reconciliation(conn)
+            if not recon_id:
+                print("No reconciliation has run yet.")
+                return 0
+            problems = checks_from_rows(ops.reconciliation_checks(conn, recon_id, only_problems=True))
+            print(f"Problems in {recon_id}:" if problems else f"{recon_id}: no problems.")
+            if problems:
+                print(format_problems(problems))
+            return 0
+        rows = ops.recent_reconciliations(conn, args.limit)
+    except (psycopg.Error, ConfigError) as exc:
+        print(f"Cannot read the reconciliation log: {exc}")
+        return 1
+    if not rows:
+        print("No reconciliation has run yet.")
+        return 0
+    print(f"{'recon id':<23} {'started (UTC)':<17} {'status':<8} {'tables':>6} {'checks':>7} {'failed':>7}")
+    for recon_id, started, status, tables, total, failed in rows:
+        print(f"{recon_id:<23} {started:%Y-%m-%d %H:%M}   {status:<8} {tables or '-':>6} {total or '-':>7} {failed if failed is not None else '-':>7}")
     return 0
 
 
@@ -369,12 +434,26 @@ def main(argv=None) -> int:
     pipeline = commands.add_parser("pipeline", help="bronze, silver and gold in one go")
     pipeline.add_argument("--tables", nargs="+", metavar="TABLE", help="only these source tables")
     pipeline.add_argument("--full-refresh", action="store_true")
+    pipeline.add_argument("--reconcile", action="store_true", help="finish with a reconciliation")
     pipeline.set_defaults(func=cmd_pipeline)
 
     quarantine = commands.add_parser("quarantine", help="show quarantined rows and the rules they broke")
     quarantine.add_argument("--tables", nargs="+", metavar="TABLE")
     quarantine.add_argument("--limit", type=int, default=5, help="sample rows per table")
     quarantine.set_defaults(func=cmd_quarantine)
+
+    reconcile = commands.add_parser("reconcile", help="prove the lake matches the source")
+    reconcile.add_argument("--tables", nargs="+", metavar="TABLE", help="only these tables")
+    reconcile.add_argument("--layers", nargs="+", choices=["bronze", "silver"], default=["bronze", "silver"])
+    reconcile.add_argument("--no-row-values", action="store_true", help="skip the row-by-row comparison (faster)")
+    reconcile.add_argument("--recon-id", help="use this id instead of a generated one")
+    reconcile.set_defaults(func=cmd_reconcile)
+
+    recon_log = commands.add_parser("recon-log", help="show past reconciliation runs")
+    recon_log.add_argument("--limit", type=int, default=10)
+    recon_log.add_argument("--failed", nargs="?", const="", metavar="RECON_ID",
+                           help="show the problems of a run (default: the latest)")
+    recon_log.set_defaults(func=cmd_recon_log)
 
     show = commands.add_parser("show", help="print rows of a lake table")
     show.add_argument("layer", choices=["bronze", "silver", "quarantine", "gold"])

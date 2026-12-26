@@ -52,10 +52,15 @@ def sql_literal(value: str, data_type: str) -> str:
     raise ValueError(f"watermark columns of type {data_type} are not supported")
 
 
+def row_hash_column(columns: list[str]):
+    """SHA-256 over the given columns. Bronze stores it, and reconciliation recomputes it with this same function."""
+    parts = [F.coalesce(F.col(c).cast("string"), F.lit(NULL_TOKEN)) for c in columns]
+    return F.sha2(F.concat_ws(HASH_SEPARATOR, *parts), 256)
+
+
 def add_audit_columns(df: DataFrame, source_columns: list[str], batch_id: str, source_table: str) -> DataFrame:
-    parts = [F.coalesce(F.col(c).cast("string"), F.lit(NULL_TOKEN)) for c in source_columns]
     return (
-        df.withColumn("_row_hash", F.sha2(F.concat_ws(HASH_SEPARATOR, *parts), 256))
+        df.withColumn("_row_hash", row_hash_column(source_columns))
         .withColumn("_ingested_at", F.current_timestamp())
         .withColumn("_batch_id", F.lit(batch_id))
         .withColumn("_source_table", F.lit(source_table))
@@ -112,6 +117,20 @@ def _read_source(spark: SparkSession, cfg: AppConfig, query: str, partition_opti
     return reader.load()
 
 
+def jdbc_partitioning(conn, cfg: AppConfig, spec: TableSpec, columns: dict[str, str],
+                      where: str, expected: int) -> dict:
+    """Spark options to read a big table in parallel, split on the first key column when it is a whole number."""
+    full_name = f"{spec.source.db_schema}.{spec.source.table}"
+    key = spec.source.primary_key[0]
+    if (columns.get(key) in INTEGER_TYPES and cfg.spark.jdbc_partitions > 1
+            and expected >= cfg.spark.jdbc_partition_min_rows):
+        low, high = conn.execute(f"SELECT min({key}), max({key}) FROM {full_name}{where}").fetchone()
+        if low is not None and high > low:
+            return {"partitionColumn": key, "lowerBound": str(low), "upperBound": str(high),
+                    "numPartitions": str(cfg.spark.jdbc_partitions)}
+    return {}
+
+
 # ---------- One table ----------
 def ingest_table(spark: SparkSession, cfg: AppConfig, spec: TableSpec, batch_id: str, conn,
                  last_watermark: str | None = None, full_refresh: bool = False) -> dict:
@@ -156,16 +175,7 @@ def ingest_table(spark: SparkSession, cfg: AppConfig, spec: TableSpec, batch_id:
     if expected == 0 and write_mode == "append":
         return {"rows_read": 0, "rows_written": 0, "watermark": watermark}
 
-    # Read big tables in parallel, split on the first key column when it is a whole number
-    options: dict = {}
-    key = src.primary_key[0]
-    if (columns.get(key) in INTEGER_TYPES and cfg.spark.jdbc_partitions > 1
-            and expected >= cfg.spark.jdbc_partition_min_rows):
-        low, high = conn.execute(f"SELECT min({key}), max({key}) FROM {full_name}{where}").fetchone()
-        if low is not None and high > low:
-            options = {"partitionColumn": key, "lowerBound": str(low), "upperBound": str(high),
-                       "numPartitions": str(cfg.spark.jdbc_partitions)}
-
+    options = jdbc_partitioning(conn, cfg, spec, columns, where, expected)
     df = _read_source(spark, cfg, f"SELECT * FROM {full_name}{where}", options)
     df = add_audit_columns(df, list(columns), batch_id, full_name)
     _write(df, path, write_mode, spec.load.partition_by)

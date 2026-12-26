@@ -102,6 +102,7 @@ class SilverSpec(Strict):
 class ReconcileSpec(Strict):
     count: bool = True
     schema_parity: bool = True
+    row_values: bool = True            # compare every row's content, key by key (the strongest check)
     checksum_columns: list[str] = Field(default_factory=list)
     tolerance: float = Field(0.0, ge=0)
 
